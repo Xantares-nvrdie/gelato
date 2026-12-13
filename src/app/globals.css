@@ -50,6 +50,23 @@ input {
   font-family: inherit;
 }
 
+::selection {
+  background: var(--plum);
+  color: var(--lemon);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -224,7 +241,13 @@ input {
   overflow: hidden;
   background: var(--bg);
   opacity: 0;
+  touch-action: pan-y;
   transition: opacity 0.6s ease;
+}
+
+.hero.is-dragging {
+  cursor: grabbing;
+  user-select: none;
 }
 
 .hero.ready {
@@ -507,6 +530,27 @@ body.portrait .buy {
   font-weight: 700;
   letter-spacing: 0.22em;
   font-variant-numeric: tabular-nums;
+}
+
+.hero-drag-hint {
+  margin-right: 8px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  opacity: 0.72;
+  transition: opacity 0.35s ease;
+  user-select: none;
+}
+
+.hero-drag-hint.is-dismissed {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (max-width: 900px) {
+  .hero-drag-hint {
+    display: none;
+  }
 }
 
 .hero-scroll-cue {
@@ -930,6 +974,28 @@ body.portrait .nav-cart {
   margin-bottom: clamp(36px, 5vw, 56px);
 }
 
+.flavours-header-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.lab-spec-stamp {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 10px 14px;
+  border: 1.5px solid color-mix(in srgb, currentColor 36%, transparent);
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  font-variant-numeric: tabular-nums;
+}
+
 .flavours-split {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
@@ -1036,6 +1102,80 @@ body.portrait .nav-cart {
   aspect-ratio: 1;
   object-fit: contain;
   animation: bowlSwap 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.35s ease;
+}
+
+.flavour-bowl-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(350px, 74vw);
+  aspect-ratio: 1;
+}
+
+.flavour-bowl-stage:hover .flavour-plate-bowl {
+  transform: scale(1.02);
+}
+
+.scoop-pin {
+  position: absolute;
+  z-index: 4;
+  transform: translate(-50%, -50%);
+  width: 78px;
+  height: 78px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--section-ink, var(--plum));
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.scoop-pin-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1.5px dashed rgba(255, 255, 255, 0.65);
+  background: rgba(25, 12, 45, 0.04);
+  opacity: 0.35;
+  transform: scale(0.84);
+  transition: opacity 0.22s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease;
+}
+
+.scoop-pin:hover .scoop-pin-ring,
+.scoop-pin.is-active .scoop-pin-ring {
+  opacity: 1;
+  transform: scale(1);
+  border-color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.scoop-pin-tag {
+  position: relative;
+  z-index: 2;
+  min-width: 28px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 5px;
+  background: var(--paper);
+  color: var(--plum);
+  border: 1.5px solid var(--plum);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px 10px rgba(25, 12, 45, 0.22);
+  transition: transform 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+}
+
+.scoop-pin.is-active .scoop-pin-tag,
+.scoop-pin:hover .scoop-pin-tag {
+  background: var(--section-ink, var(--plum));
+  color: var(--paper);
+  border-color: var(--paper);
+  transform: scale(1.1);
 }
 
 @keyframes bowlSwap {
@@ -1102,9 +1242,19 @@ body.portrait .nav-cart {
   display: grid;
   grid-template-columns: 28px 1fr;
   gap: 10px;
+  padding: 8px 10px;
+  margin-inline: -10px;
+  border-radius: 6px;
   font-size: 14px;
   line-height: 1.45;
   font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.2s ease, transform 0.2s ease;
+}
+
+.flavour-scoop-item.is-active {
+  background: color-mix(in srgb, currentColor 11%, transparent);
+  transform: translateX(4px);
 }
 
 .scoop-idx {
@@ -1266,6 +1416,195 @@ body.portrait .nav-cart {
   opacity: 0.84;
 }
 
+/* Interactive Thermal Calibration Bench */
+.thermal-lab {
+  margin-top: clamp(48px, 6vw, 76px);
+  padding: clamp(22px, 3.2vw, 36px);
+  background: var(--paper);
+  border: 2px solid var(--plum);
+  border-radius: 14px;
+  color: var(--plum);
+  transition: background-color 0.3s ease;
+}
+
+.thermal-zone-lab_sweet_spot {
+  background: color-mix(in srgb, var(--lemon) 26%, var(--paper));
+}
+
+.thermal-zone-frozen_lock {
+  background: color-mix(in srgb, #9C8FD0 18%, var(--paper));
+}
+
+.thermal-zone-melting_ribbon {
+  background: color-mix(in srgb, var(--peach) 36%, var(--paper));
+}
+
+.thermal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 18px;
+  border-bottom: 1.5px solid rgba(52, 40, 74, 0.16);
+}
+
+.thermal-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  opacity: 0.78;
+}
+
+.thermal-badge {
+  padding: 6px 12px;
+  border-radius: 5px;
+  background: var(--plum);
+  color: var(--paper);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+}
+
+.thermal-body {
+  margin-top: 24px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  gap: clamp(24px, 4vw, 52px);
+  align-items: center;
+}
+
+.thermal-readout {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.thermal-temp {
+  font-family: var(--font-dela-gothic-one), "Dela Gothic One", sans-serif;
+  font-size: clamp(42px, 5vw, 68px);
+  line-height: 0.95;
+  font-variant-numeric: tabular-nums;
+}
+
+.thermal-crystal {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  opacity: 0.76;
+}
+
+.thermal-slider {
+  width: 100%;
+  height: 8px;
+  appearance: none;
+  -webkit-appearance: none;
+  background: rgba(52, 40, 74, 0.18);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.thermal-slider::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--plum);
+  border: 2px solid var(--paper);
+  box-shadow: 0 3px 10px rgba(25, 12, 45, 0.28);
+  cursor: grab;
+  transition: transform 0.15s ease;
+}
+
+.thermal-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+
+.thermal-slider::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--plum);
+  border: 2px solid var(--paper);
+  box-shadow: 0 3px 10px rgba(25, 12, 45, 0.28);
+  cursor: grab;
+}
+
+.thermal-stops {
+  margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.thermal-stop-btn {
+  border: 1.5px solid rgba(52, 40, 74, 0.28);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--plum);
+  padding: 7px 11px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.thermal-stop-btn:hover,
+.thermal-stop-btn.is-active {
+  background: var(--plum);
+  border-color: var(--plum);
+  color: var(--paper);
+}
+
+.thermal-headline {
+  margin: 0;
+  font-family: var(--font-dela-gothic-one), "Dela Gothic One", sans-serif;
+  font-size: clamp(19px, 2.1vw, 24px);
+  line-height: 1.18;
+}
+
+.thermal-detail {
+  margin: 10px 0 22px;
+  font-size: 14px;
+  line-height: 1.6;
+  opacity: 0.84;
+}
+
+.thermal-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.thermal-bar-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  margin-bottom: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.thermal-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 3px;
+  background: rgba(52, 40, 74, 0.15);
+  overflow: hidden;
+}
+
+.thermal-fill {
+  height: 100%;
+  background: var(--plum);
+  border-radius: 3px;
+  transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 /* ==========================================================================
    SECTION 4: BUILD YOUR TASTING BOX (LEMON CREAM + INDIGO)
    ========================================================================== */
@@ -1348,6 +1687,15 @@ body.portrait .nav-cart {
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.22em;
+}
+
+.box-sealed-stamp {
+  padding: 5px 10px;
+  border-radius: 5px;
+  background: var(--indigo);
+  color: var(--lemon);
+  font-size: 11px;
+  letter-spacing: 0.18em;
 }
 
 .box-wells {
@@ -1774,11 +2122,72 @@ body.portrait .nav-cart {
    FOCUS ACCESSIBILITY & RESPONSIVE BREAKPOINTS
    ========================================================================== */
 
+/* Right-edge minimal chapter scroll rail (desktop) */
+.chapter-rail {
+  position: fixed;
+  right: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 35;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+
+.chapter-rail.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.chapter-rail-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  color: var(--plum);
+  background: rgba(250, 245, 236, 0.82);
+  border: 1px solid rgba(52, 40, 74, 0.14);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  opacity: 0.65;
+  transition: opacity 0.2s ease, transform 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+}
+
+.chapter-rail-item:hover,
+.chapter-rail-item.is-active {
+  opacity: 1;
+  background: var(--plum);
+  color: var(--paper);
+  transform: translateX(-2px);
+}
+
+.chapter-rail-tick {
+  width: 8px;
+  height: 1.5px;
+  background: currentColor;
+}
+
+@media (max-width: 1180px) {
+  .chapter-rail {
+    display: none;
+  }
+}
+
 .buy:focus-visible,
 .nav-btn:focus-visible,
 .gl-btn:focus-visible,
 .hero-ctrl-btn:focus-visible,
 .flavour-row:focus-visible,
+.scoop-pin:focus-visible,
+.thermal-slider:focus-visible,
+.thermal-stop-btn:focus-visible,
+.chapter-rail-item:focus-visible,
 .box-well:focus-visible,
 .box-preset-btn:focus-visible,
 .box-picker-add:focus-visible,
@@ -1791,9 +2200,14 @@ body.portrait .nav-cart {
 @media (max-width: 1024px) {
   .flavours-split,
   .craft-top,
+  .thermal-body,
   .box-grid,
   .parlour-grid {
     grid-template-columns: 1fr;
+  }
+
+  .lab-spec-stamp {
+    align-items: flex-start;
   }
 
   .craft-flatlay {

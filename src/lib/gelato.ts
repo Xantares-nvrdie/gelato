@@ -547,3 +547,89 @@ export function summarizeBoxFlavours(flavourIds: readonly string[]): string {
   }
   return parts.join(" · ");
 }
+
+/**
+ * Shortest signed angular delta (in radians, -PI..PI) from prevAngle to nextAngle.
+ */
+export function shortestAngleDelta(prevRad: number, nextRad: number): number {
+  let delta = nextRad - prevRad;
+  while (delta > Math.PI) delta -= Math.PI * 2;
+  while (delta < -Math.PI) delta += Math.PI * 2;
+  return delta;
+}
+
+/**
+ * Given a continuous ring position p and angular velocity (steps/sec),
+ * returns the nearest integer snap target (continuous value + normalized 0..4 index).
+ */
+export function computeSnapTarget(
+  p: number,
+  velocityStepsPerSec = 0
+): { snapP: number; targetStep: number } {
+  const projected = p + Math.max(-0.65, Math.min(0.65, velocityStepsPerSec * 0.16));
+  const snapP = Math.round(projected);
+  const targetStep = ((snapP % BOWL_COUNT) + BOWL_COUNT) % BOWL_COUNT;
+  return { snapP, targetStep };
+}
+
+export interface ThermalReading {
+  readonly tempC: number;
+  readonly zone: "FROZEN_LOCK" | "LAB_SWEET_SPOT" | "MELTING_RIBBON";
+  readonly badge: string;
+  readonly headline: string;
+  readonly detail: string;
+  readonly aromaPct: number;
+  readonly scoopYieldPct: number;
+  readonly crystalLabel: string;
+}
+
+/**
+ * Computes sensory and structural metrics for gelato temperature between -22°C and -9°C.
+ */
+export function evaluateGelatoTemperature(tempC: number): ThermalReading {
+  const clamped = Math.max(-22, Math.min(-9, Math.round(tempC)));
+
+  if (clamped <= -17) {
+    const progress = (clamped + 22) / 5; // 0 at -22, 1 at -17
+    return {
+      tempC: clamped,
+      zone: "FROZEN_LOCK",
+      badge: "INDUSTRIAL FREEZER",
+      headline: "Cold-locked crystals mute volatile aromatics.",
+      detail:
+        "Too firm for a flat paddle. Sub-zero ice crystals numb taste buds before pistachio oils or rose petals can release.",
+      aromaPct: Math.round(24 + progress * 22),
+      scoopYieldPct: Math.round(18 + progress * 24),
+      crystalLabel: "RIGID · BRITTLE",
+    };
+  }
+
+  if (clamped <= -12) {
+    const distFromIdeal = Math.abs(clamped - -14);
+    return {
+      tempC: clamped,
+      zone: "LAB_SWEET_SPOT",
+      badge: clamped === -14 ? "LAB SWEET SPOT" : "OPTIMAL SERVING BAND",
+      headline: "Satin ribbon pull with full aromatic bloom.",
+      detail:
+        "Micro-crystals stay suspended in liquid milk fat so every spoonful bends cleanly and opens immediately on the palate.",
+      aromaPct: Math.round(100 - distFromIdeal * 4),
+      scoopYieldPct: Math.round(98 - distFromIdeal * 5),
+      crystalLabel: "VELVET · DENSE",
+    };
+  }
+
+  const meltProgress = (clamped + 11) / 2; // 0 at -11, 1 at -9
+  return {
+    tempC: clamped,
+    zone: "MELTING_RIBBON",
+    badge: "SOFT MELT THRESHOLD",
+    headline: "Glossy emulsion softens past peak structure.",
+    detail:
+      "Aromatics peak rapidly, but free water separates and the slow-churned 22% overrun begins collapsing in the ceramic coupe.",
+    aromaPct: Math.round(92 - meltProgress * 8),
+    scoopYieldPct: Math.round(72 - meltProgress * 20),
+    crystalLabel: "GLOSSY · SLUMPING",
+  };
+}
+

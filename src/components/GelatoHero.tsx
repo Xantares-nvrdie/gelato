@@ -18,8 +18,10 @@ import {
   computeLayout,
   computePropCrop,
   computeRingGeometry,
+  computeSnapTarget,
   easeInOut,
   lerpHexColor,
+  shortestAngleDelta,
   type LayoutMetrics,
   type PropKey,
 } from "@/lib/gelato";
@@ -41,11 +43,11 @@ export default function GelatoHero() {
   const { addPint } = useCart();
 
   const heroRef = useRef<HTMLElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const ringRef = useRef<HTMLDivElement | null>(null);
   const ringShadowRef = useRef<HTMLDivElement | null>(null);
   const titleRef = useRef<HTMLHeadingElement | null>(null);
   const flavourRef = useRef<HTMLParagraphElement | null>(null);
-  const counterRef = useRef<HTMLSpanElement | null>(null);
   const bowlRefs = useRef<(HTMLImageElement | null)[]>([]);
   const bowlShadowRefs = useRef<(HTMLDivElement | null)[]>([]);
   const propRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -54,7 +56,11 @@ export default function GelatoHero() {
   const pausedRef = useRef(false);
   const jumpToRef = useRef<((targetIndex: number) => void) | null>(null);
 
+  const [isReady, setIsReady] = useState(false);
+  const [activeFlavourIndex, setActiveFlavourIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [hasSpun, setHasSpun] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -69,7 +75,6 @@ export default function GelatoHero() {
     let lastNow = 0;
     let displayedFlavourIndex = 0;
 
-    // Manual turn state when clicking a side bowl or next/prev control
     let manualTurn: {
       fromP: number;
       toP: number;
@@ -77,6 +82,20 @@ export default function GelatoHero() {
       duration: number;
       targetStep: number;
     } | null = null;
+
+    let dragState: {
+      pointerId: number;
+      startX: number;
+      startY: number;
+      centerX: number;
+      centerY: number;
+      prevAngle: number;
+      prevTime: number;
+      velocity: number;
+      engaged: boolean;
+    } | null = null;
+
+    let suppressNextBowlClick = false;
 
     const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
     let reducedMotion = motionQuery.matches;
@@ -185,9 +204,10 @@ export default function GelatoHero() {
     const renderFrame = (p: number) => {
       const u = layout.u;
       const D = ringGeom.diameter;
-      const baseIndex = ((Math.floor(p) % BOWL_COUNT) + BOWL_COUNT) % BOWL_COUNT;
+      const floorP = Math.floor(p);
+      const baseIndex = ((floorP % BOWL_COUNT) + BOWL_COUNT) % BOWL_COUNT;
       const nextIndex = (baseIndex + 1) % BOWL_COUNT;
-      const t = p - Math.floor(p);
+      const t = p - floorP;
 
       const fromFlavour = FLAVOURS[baseIndex];
       const toFlavour = FLAVOURS[nextIndex];
@@ -218,10 +238,13 @@ export default function GelatoHero() {
           const by = (frame.y - bowlSize / 2) * u;
           bowlEl.style.transform = `translate3d(${bx}px, ${by}px, 0) scale(${frame.scale}) rotate(${frame.rotationDeg}deg)`;
           bowlEl.style.zIndex = String(frame.zIndex);
-          // Allow clicking the visible side bowls to rotate directly to them
-          const clickable = Math.abs(frame.diff) > 0.35 && Math.abs(frame.diff) <= 1.25;
-          bowlEl.style.pointerEvents = clickable ? "auto" : "none";
-          bowlEl.style.cursor = clickable ? "pointer" : "default";
+          const visible = Math.abs(frame.diff) <= 1.35;
+          bowlEl.style.pointerEvents = visible ? "auto" : "none";
+          bowlEl.style.cursor = dragState?.engaged
+            ? "grabbing"
+            : Math.abs(frame.diff) > 0.35 && visible
+              ? "pointer"
+              : "grab";
         }
 
         const shadowEl = bowlShadowRefs.current[i];
@@ -238,12 +261,7 @@ export default function GelatoHero() {
       if (label.flavourIndex !== displayedFlavourIndex) {
         displayedFlavourIndex = label.flavourIndex;
         activeFlavourIdxRef.current = displayedFlavourIndex;
-        if (flavourEl) {
-          flavourEl.innerHTML = FLAVOURS[displayedFlavourIndex].nameHtml;
-        }
-        if (counterRef.current) {
-          counterRef.current.textContent = `${FLAVOURS[displayedFlavourIndex].number} / 05`;
-        }
+        setActiveFlavourIndex(displayedFlavourIndex);
       }
       if (flavourEl) {
         flavourEl.style.opacity = String(label.opacity);
@@ -252,6 +270,10 @@ export default function GelatoHero() {
     };
 
     jumpToRef.current = (targetIndex: number) => {
+      if (suppressNextBowlClick) {
+        suppressNextBowlClick = false;
+        return;
+      }
       const normalizedTarget = ((targetIndex % BOWL_COUNT) + BOWL_COUNT) % BOWL_COUNT;
       let delta = (((normalizedTarget - currentP) % BOWL_COUNT) + BOWL_COUNT) % BOWL_COUNT;
       if (delta >= 2.5) delta -= BOWL_COUNT;
@@ -276,6 +298,116 @@ export default function GelatoHero() {
       };
     };
 
+    // Direct polar drag-to-spin on the lazy-susan turntable
+    const heroEl = heroRef.current;
+    const stageEl = stageRef.current;
+
+    const getRingCenterClient = () => {
+      const rect = stageEl?.getBoundingClientRect();
+      if (!rect) return { x: window.innerWidth / 2, y: 0 };
+      return {
+        x: rect.left + layout.cx * layout.u,
+        y: rect.top + layout.cy * layout.u,
+      };
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("button, a, input")) return;
+
+      const center = getRingCenterClient();
+      const angle = Math.atan2(e.clientY - center.y, e.clientX - center.x);
+      dragState = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        centerX: center.x,
+        centerY: center.y,
+        prevAngle: angle,
+        prevTime: performance.now(),
+        velocity: 0,
+        engaged: false,
+      };
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (!dragState || e.pointerId !== dragState.pointerId) return;
+
+      const dx = e.clientX - dragState.startX;
+      const dy = e.clientY - dragState.startY;
+
+      if (!dragState.engaged) {
+        if (Math.hypot(dx, dy) < 7) return;
+        // On touch, allow normal vertical page scrolling if the gesture is mostly vertical
+        if (e.pointerType === "touch" && Math.abs(dy) > Math.abs(dx) * 1.15) {
+          dragState = null;
+          return;
+        }
+        dragState.engaged = true;
+        manualTurn = null;
+        setIsDragging(true);
+        setHasSpun(true);
+        heroEl?.setPointerCapture?.(e.pointerId);
+      }
+
+      const now = performance.now();
+      const angle = Math.atan2(
+        e.clientY - dragState.centerY,
+        e.clientX - dragState.centerX
+      );
+      const deltaRad = shortestAngleDelta(dragState.prevAngle, angle);
+      const deltaSteps = ((deltaRad * 180) / Math.PI) / STEP_DEG;
+
+      const dtSec = Math.max(0.008, (now - dragState.prevTime) / 1000);
+      dragState.velocity = dragState.velocity * 0.45 + (deltaSteps / dtSec) * 0.55;
+      dragState.prevAngle = angle;
+      dragState.prevTime = now;
+
+      currentP += deltaSteps;
+      renderFrame(currentP);
+    };
+
+    const finishDrag = (e: PointerEvent) => {
+      if (!dragState || e.pointerId !== dragState.pointerId) return;
+      const wasEngaged = dragState.engaged;
+      const vel = dragState.velocity;
+      dragState = null;
+
+      if (!wasEngaged) return;
+
+      suppressNextBowlClick = true;
+      window.setTimeout(() => {
+        suppressNextBowlClick = false;
+      }, 60);
+
+      setIsDragging(false);
+      heroEl?.releasePointerCapture?.(e.pointerId);
+
+      const { snapP, targetStep } = computeSnapTarget(currentP, vel);
+      const now = performance.now();
+      if (reducedMotion) {
+        step = targetStep;
+        currentP = targetStep;
+        phaseStart = now;
+        renderFrame(currentP);
+        return;
+      }
+
+      manualTurn = {
+        fromP: currentP,
+        toP: snapP,
+        startTime: now,
+        duration: 380,
+        targetStep,
+      };
+    };
+
+    heroEl?.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", finishDrag);
+    window.addEventListener("pointercancel", finishDrag);
+
     const tick = (now: number) => {
       if (cancelled) return;
 
@@ -287,6 +419,12 @@ export default function GelatoHero() {
         }
       }
       lastNow = now;
+
+      if (dragState?.engaged) {
+        phaseStart = now;
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
 
       if (manualTurn) {
         const progress = Math.min(1, (now - manualTurn.startTime) / manualTurn.duration);
@@ -354,7 +492,7 @@ export default function GelatoHero() {
       if (cancelled) return;
 
       applyStaticLayout();
-      heroRef.current?.classList.add("ready");
+      setIsReady(true);
 
       rafId = requestAnimationFrame((firstNow) => {
         if (cancelled) return;
@@ -368,6 +506,10 @@ export default function GelatoHero() {
     return () => {
       cancelled = true;
       cancelAnimationFrame(rafId);
+      heroEl?.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", finishDrag);
+      window.removeEventListener("pointercancel", finishDrag);
       window.removeEventListener("resize", handleResize);
       document.fonts?.removeEventListener?.("loadingdone", handleFontsLoaded);
       motionQuery.removeEventListener("change", handleMotionChange);
@@ -389,11 +531,18 @@ export default function GelatoHero() {
     addPint(active, true);
   };
 
+  const activeFlavour = FLAVOURS[activeFlavourIndex] ?? FLAVOURS[0];
+
   return (
-    <section className="hero" id="hero" ref={heroRef} aria-label="Gelato Lab">
+    <section
+      className={`hero${isReady ? " ready" : ""}${isDragging ? " is-dragging" : ""}`}
+      id="hero"
+      ref={heroRef}
+      aria-label="Gelato Lab"
+    >
       <div className="waves" aria-hidden="true" />
 
-      <div className="stage" id="stage">
+      <div className="stage" id="stage" ref={stageRef}>
         <div
           className="ring-shadow"
           id="ringShadow"
@@ -443,8 +592,9 @@ export default function GelatoHero() {
 
         <div className="eyebrow">ARTISAN</div>
         <p className="flavour" id="flavour" ref={flavourRef}>
-          BERRY /<br />
-          ROSE
+          {activeFlavour.lines[0]}
+          <br />
+          {activeFlavour.lines[1]}
         </p>
         <button className="buy" type="button" onClick={handleBuyActive}>
           BUY NOW
@@ -453,8 +603,11 @@ export default function GelatoHero() {
 
       <div className="vignette" aria-hidden="true" />
 
-      {/* Minimal carousel control dock & scroll cue */}
       <div className="hero-controls" aria-label="Carousel controls">
+        <span className={`hero-drag-hint${hasSpun ? " is-dismissed" : ""}`}>
+          DRAG RING TO SPIN
+        </span>
+
         <button
           type="button"
           className="hero-ctrl-btn"
@@ -496,8 +649,8 @@ export default function GelatoHero() {
           </svg>
         </button>
 
-        <span className="hero-counter" ref={counterRef}>
-          01 / 05
+        <span className="hero-counter">
+          {activeFlavour.number} / 05
         </span>
       </div>
 

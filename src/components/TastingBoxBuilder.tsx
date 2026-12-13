@@ -108,8 +108,10 @@ export default function TastingBoxBuilder() {
           <div className="box-tray-panel">
             <div className="box-tray-head">
               <span>MARBLE COOLER TRAY</span>
-              <span>
-                {slots.length} / {TASTING_BOX_CAPACITY} PINTS
+              <span className={isFull ? "box-sealed-stamp" : undefined}>
+                {isFull
+                  ? "BOX SEALED · 4 / 4"
+                  : `${slots.length} / ${TASTING_BOX_CAPACITY} PINTS`}
               </span>
             </div>
 

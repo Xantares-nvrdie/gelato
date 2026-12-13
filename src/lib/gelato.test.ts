@@ -10,8 +10,11 @@ import {
   computeLayout,
   computePropCrop,
   computeRingGeometry,
+  computeSnapTarget,
   easeInOut,
+  evaluateGelatoTemperature,
   lerpHexColor,
+  shortestAngleDelta,
   summarizeBoxFlavours,
   updateCartQuantity,
 } from "./gelato";
@@ -174,4 +177,33 @@ test("summarizeBoxFlavours groups repeated flavours cleanly", () => {
     "mango-passion",
   ]);
   assert.equal(summary, "2× Berry / Rose · Pistachio / Cream · Mango / Passion");
+});
+
+test("shortestAngleDelta wraps cleanly across PI boundary", () => {
+  const d = shortestAngleDelta(Math.PI - 0.1, -Math.PI + 0.1);
+  assert.ok(Math.abs(d - 0.2) < 1e-6);
+  const dNeg = shortestAngleDelta(-Math.PI + 0.1, Math.PI - 0.1);
+  assert.ok(Math.abs(dNeg - -0.2) < 1e-6);
+});
+
+test("computeSnapTarget snaps to nearest step and wraps negative values cleanly", () => {
+  assert.deepEqual(computeSnapTarget(0.3, 0), { snapP: 0, targetStep: 0 });
+  assert.deepEqual(computeSnapTarget(0.6, 0), { snapP: 1, targetStep: 1 });
+  assert.deepEqual(computeSnapTarget(-0.7, 0), { snapP: -1, targetStep: 4 });
+  assert.deepEqual(computeSnapTarget(0.25, 2.5), { snapP: 1, targetStep: 1 });
+});
+
+test("evaluateGelatoTemperature identifies frozen, sweet spot, and melting zones", () => {
+  const frozen = evaluateGelatoTemperature(-20);
+  assert.equal(frozen.zone, "FROZEN_LOCK");
+  assert.ok(frozen.aromaPct < 50);
+
+  const sweet = evaluateGelatoTemperature(-14);
+  assert.equal(sweet.zone, "LAB_SWEET_SPOT");
+  assert.equal(sweet.badge, "LAB SWEET SPOT");
+  assert.equal(sweet.aromaPct, 100);
+
+  const warm = evaluateGelatoTemperature(-9);
+  assert.equal(warm.zone, "MELTING_RIBBON");
+  assert.ok(warm.scoopYieldPct < sweet.scoopYieldPct);
 });

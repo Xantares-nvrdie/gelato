@@ -27,6 +27,7 @@ export default function SiteChrome() {
   } = useCart();
 
   const [scrolledPastHero, setScrolledPastHero] = useState(false);
+  const [activeSection, setActiveSection] = useState<string>("#hero");
   const [orderPlaced, setOrderPlaced] = useState(false);
 
   useEffect(() => {
@@ -36,6 +37,29 @@ export default function SiteChrome() {
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  useEffect(() => {
+    const ids = NAV_LINKS.map((l) => l.href.slice(1));
+    const elements = ids
+      .map((id) => document.getElementById(id))
+      .filter((el): el is HTMLElement => el !== null);
+    if (elements.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+        if (visible[0]?.target.id) {
+          setActiveSection(`#${visible[0].target.id}`);
+        }
+      },
+      { threshold: [0.25, 0.55] }
+    );
+
+    elements.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
   }, []);
 
   useEffect(() => {
@@ -100,6 +124,28 @@ export default function SiteChrome() {
         </svg>
         {totalCount > 0 && <span className="nav-cart-badge">{totalCount}</span>}
       </button>
+
+      {/* Subtle right-edge chapter rail (desktop) */}
+      <nav
+        className={`chapter-rail${scrolledPastHero ? " is-visible" : ""}`}
+        aria-label="Page sections"
+      >
+        {NAV_LINKS.map((link) => {
+          const isCurrent = activeSection === link.href;
+          return (
+            <a
+              key={link.href}
+              href={link.href}
+              className={`chapter-rail-item${isCurrent ? " is-active" : ""}`}
+              aria-label={`Jump to ${link.label}`}
+              aria-current={isCurrent ? "location" : undefined}
+            >
+              <span className="chapter-rail-tick" aria-hidden="true" />
+              <span className="chapter-rail-label">{link.index}</span>
+            </a>
+          );
+        })}
+      </nav>
 
       {/* Navigation Drawer */}
       <div
